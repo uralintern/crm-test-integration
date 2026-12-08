@@ -513,6 +513,21 @@ class PlannerWorkspaceStateTests(PlannerApiTestBase):
         subtasks = {item["id"]: item["title"] for item in workspace.subtasks}
         self.assertEqual(subtasks, {1: "own changed", 2: "foreign"})
 
+    def test_organizer_creates_team_for_assigned_event(self):
+        organizer = self.make_user("ws-team-creator")
+        member = self.make_user("ws-team-member")
+        event = self.make_event(organizers=[organizer])
+        workspace = PlannerWorkspaceState.objects.create(teams=[])
+        self.client.force_authenticate(organizer)
+        team = {"id": 61, "eventId": event.id, "memberIds": [member.id]}
+
+        response = self.client.patch(reverse("planner-state"), {"teams": [team]}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        workspace.refresh_from_db()
+        self.assertEqual(workspace.teams, [team])
+        self.assertEqual(TeamPlannerDesk.objects.get(team_id=61).member_ids, [member.id])
+
 
 class PlannerAutomationApiTests(PlannerApiTestBase):
     def test_get_returns_existing_config(self):

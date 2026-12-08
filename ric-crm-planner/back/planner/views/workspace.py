@@ -7,7 +7,7 @@ from rest_framework.generics import RetrieveUpdateAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from planner.automation_engine import run_planner_automation
-from planner.models import PlannerWorkspaceState
+from planner.models import PlannerWorkspaceState, TeamPlannerDesk
 from planner.realtime import broadcast_team_desk_update
 from planner.serializers import PlannerWorkspaceStateSerializer
 from users.permissions import has_curator_or_admin_role
@@ -105,59 +105,58 @@ class PlannerStateCompatView(RetrieveUpdateAPIView):
             "columns": deepcopy(serializer.instance.columns) if serializer.instance and isinstance(serializer.instance.columns, list) else [],
         }
         prune_missing_team_desks = _request_flag_enabled(self.request.data.get("prune_missing_team_desks"))
-        workspace = serializer.save()
-
+        incoming = serializer.validated_data
         if self.request.method.upper() == "PATCH" and not prune_missing_team_desks:
-            update_fields = []
-            if "teams" in self.request.data:
-                workspace.teams = _merge_missing_json_items_by_id(workspace.teams, previous_teams)
-                update_fields.append("teams")
-            if "parent_tasks" in self.request.data:
-                workspace.parent_tasks = _merge_missing_json_items_by_id(workspace.parent_tasks, previous_parent_tasks)
-                update_fields.append("parent_tasks")
-            if "subtasks" in self.request.data:
-                workspace.subtasks = _merge_missing_json_items_by_id(workspace.subtasks, previous_subtasks)
-                update_fields.append("subtasks")
-            if update_fields:
-                update_fields.append("updated_at")
-                workspace.save(update_fields=update_fields)
+            for field in ("teams", "parent_tasks", "subtasks"):
+                if field in incoming:
+                    incoming[field] = _merge_missing_json_items_by_id(incoming[field], previous_state[field])
 
+        prune_team_ids = None
         if not has_curator_or_admin_role(self.request.user):
             user_id = _to_int(self.request.user.id)
             assigned_event_ids = _assigned_event_ids_for_user(self.request.user)
-            incoming_teams = workspace.teams if isinstance(workspace.teams, list) else []
-            member_team_ids = _team_ids_for_user(previous_teams, user_id)
-            organizer_team_ids = _team_ids_for_event_organizer(previous_teams + incoming_teams, assigned_event_ids)
-            allowed_team_ids = member_team_ids | organizer_team_ids
-            incoming_parent_tasks = workspace.parent_tasks if isinstance(workspace.parent_tasks, list) else []
-            incoming_subtasks = workspace.subtasks if isinstance(workspace.subtasks, list) else []
-            editable_teams = [
-                team
-                for team in incoming_teams
-                if _to_int(team.get("id")) in organizer_team_ids
-                and _team_event_id(team) in assigned_event_ids
-            ]
-            foreign_teams = [
-                team for team in previous_teams if _to_int(team.get("id")) not in organizer_team_ids
-            ]
+            organizer_team_ids = _team_ids_for_event_organizer(previous_teams, assigned_event_ids)
+            allowed_team_ids = _team_ids_for_user(previous_teams, user_id) | organizer_team_ids
 
-            editable_parent_tasks = _filter_items_by_team(incoming_parent_tasks, allowed_team_ids)
-            foreign_parent_tasks = [
-                item for item in previous_parent_tasks if _team_id_from_item(item) not in allowed_team_ids
-            ]
-            editable_subtasks = _filter_items_by_team(incoming_subtasks, allowed_team_ids)
-            foreign_subtasks = [
-                item for item in previous_subtasks if _team_id_from_item(item) not in allowed_team_ids
-            ]
+            # Authority over an existing team comes from the saved workspace, not request data.
+            if "teams" in incoming:
+                stored_by_id = {
+                    _to_int(team.get("id")): team
+                    for team in previous_teams
+                    if isinstance(team, dict) and _to_int(team.get("id")) is not None
+                }
+                proposed_by_id = {
+                    _to_int(team.get("id")): team
+                    for team in incoming["teams"] if isinstance(team, dict) and _to_int(team.get("id")) is not None
+                } if isinstance(incoming["teams"], list) else stored_by_id
+                new_team_ids = proposed_by_id.keys() - stored_by_id.keys()
+                reserved_ids = set(TeamPlannerDesk.objects.filter(team_id__in=new_team_ids).values_list("team_id", flat=True))
+                effective_teams = []
+                for team_id, team in stored_by_id.items():
+                    if team_id not in organizer_team_ids:
+                        effective_teams.append(team)
+                    elif team_id in proposed_by_id:
+                        proposed = proposed_by_id[team_id]
+                        effective_teams.append(proposed if _team_event_id(proposed) in assigned_event_ids else team)
+                for team_id, proposed in proposed_by_id.items():
+                    if team_id in new_team_ids - reserved_ids and _team_event_id(proposed) in assigned_event_ids:
+                        effective_teams.append(proposed)
+                        allowed_team_ids.add(team_id)
+                incoming["teams"] = effective_teams
 
-            workspace.teams = foreign_teams + editable_teams
-            workspace.parent_tasks = foreign_parent_tasks + editable_parent_tasks
-            workspace.subtasks = foreign_subtasks + editable_subtasks
-            workspace.save(update_fields=["teams", "parent_tasks", "subtasks", "updated_at"])
+            prune_team_ids = organizer_team_ids if "teams" in incoming else set()
+            for field in ("parent_tasks", "subtasks"):
+                if field in incoming:
+                    incoming[field] = [
+                        item for item in previous_state[field] if _team_id_from_item(item) not in allowed_team_ids
+                    ] + _filter_items_by_team(incoming[field], allowed_team_ids)
 
+        workspace = serializer.save()
         run_planner_automation(previous_state, workspace)
         workspace.refresh_from_db()
         should_sync_desks = self.request.method.upper() == "PUT" or "teams" in self.request.data or "parent_tasks" in self.request.data or "subtasks" in self.request.data
         if should_sync_desks:
-            for desk in _sync_team_desks_from_workspace(workspace, prune_missing=prune_missing_team_desks):
+            for desk in _sync_team_desks_from_workspace(
+                workspace, prune_missing=prune_missing_team_desks, prune_team_ids=prune_team_ids
+            ):
                 broadcast_team_desk_update(desk)

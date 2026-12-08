@@ -9,7 +9,9 @@ from planner.models import PlannerWorkspaceState, TeamPlannerDesk
 from .access import _team_id_from_item, _to_int
 
 
-def _sync_team_desks_from_workspace(workspace: PlannerWorkspaceState, prune_missing: bool = False):
+def _sync_team_desks_from_workspace(
+    workspace: PlannerWorkspaceState, prune_missing: bool = False, *, prune_team_ids: set[int] | None = None
+):
     teams = workspace.teams if isinstance(workspace.teams, list) else []
     parent_tasks = workspace.parent_tasks if isinstance(workspace.parent_tasks, list) else []
     subtasks = workspace.subtasks if isinstance(workspace.subtasks, list) else []
@@ -40,7 +42,10 @@ def _sync_team_desks_from_workspace(workspace: PlannerWorkspaceState, prune_miss
             updated_desks.append(desk)
 
         if prune_missing:
-            TeamPlannerDesk.objects.exclude(team_id__in=target_ids).delete()
+            removed_desks = TeamPlannerDesk.objects.exclude(team_id__in=target_ids)
+            if prune_team_ids is not None:
+                removed_desks = removed_desks.filter(team_id__in=prune_team_ids)
+            removed_desks.delete()
 
     return updated_desks
 
