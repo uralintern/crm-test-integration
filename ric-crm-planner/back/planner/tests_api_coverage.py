@@ -261,6 +261,42 @@ class TeamDeskUpdateTests(PlannerApiTestBase):
         # Пустой список колонок доски не затирает колонки workspace.
         self.assertEqual(workspace.columns, ["X"])
 
+    def test_team_desk_keeps_neighboring_card_after_legacy_save_and_reload(self):
+        team_id = 37
+        parent = {"id": 1, "teamId": team_id, "title": "Milestone"}
+        first = {"id": 2, "teamId": team_id, "parentTaskId": 1, "title": "First", "status": "To do"}
+        second = {"id": 3, "teamId": team_id, "parentTaskId": 1, "title": "Second", "status": "To do"}
+        TeamPlannerDesk.objects.create(
+            team_id=team_id,
+            team_name="Contract team",
+            member_ids=[self.member.id],
+            parent_tasks=[parent],
+            subtasks=[first, second],
+            columns=["To do", "Done"],
+        )
+        url = self.desk_url(team_id)
+
+        initial = self.client.get(url)
+        self.assertEqual(initial.status_code, status.HTTP_200_OK)
+        self.assertEqual(initial.json()["subtasks"], [first, second])
+
+        renamed = {**first, "title": "Renamed"}
+        payload = {
+            key: initial.json()[key]
+            for key in ("team_id", "team_name", "curator_id", "member_ids", "parent_tasks", "columns")
+        }
+        payload["subtasks"] = [renamed, second]
+        saved = self.client.put(url, payload, format="json")
+        self.assertEqual(saved.status_code, status.HTTP_200_OK)
+
+        reloaded = self.client.get(url)
+        self.assertEqual(reloaded.status_code, status.HTTP_200_OK)
+        board = reloaded.json()
+        self.assertEqual(board["team_id"], team_id)
+        self.assertEqual(board["parent_tasks"], [parent])
+        self.assertEqual(board["columns"], ["To do", "Done"])
+        self.assertEqual(board["subtasks"], [renamed, second])
+
     def test_put_broadcasts_desk_update(self):
         TeamPlannerDesk.objects.create(team_id=33, member_ids=[self.member.id])
 
