@@ -26,4 +26,5 @@ urlpatterns = [
         name="planner-team-desk-detail",
     ),
     path("backlog/", include("planner.backlog.urls")),
+    path("v2/", include("planner.v2.urls")),
 ]
