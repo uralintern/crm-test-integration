@@ -110,3 +110,4 @@ from planner.backlog.models import (  # noqa: E402,F401
     BacklogTask,
     BacklogWorkItem,
 )
+from planner.v2.models import V2IdempotencyKey  # noqa: E402,F401

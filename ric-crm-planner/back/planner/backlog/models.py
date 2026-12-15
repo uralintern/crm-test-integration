@@ -111,8 +111,9 @@ class BacklogTask(BacklogCodeMixin):
     )
     status = models.CharField(max_length=20, choices=BacklogStatus.choices, default=BacklogStatus.NEW)
     # Даты, заданные вручную; фактические сроки пересчитываются по подзадачам («Карточки» §4).
-    start_date = models.DateField()
-    end_date = models.DateField()
+    # В v2 у блока даты не хранятся (вычисляются по задачам), поэтому поля необязательны.
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
     sprint = models.ForeignKey(
         BacklogSprint, null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks"
     )
@@ -165,8 +166,11 @@ class BacklogSubtask(BacklogCodeMixin):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     status = models.CharField(max_length=20, choices=BacklogStatus.choices, default=BacklogStatus.NEW)
-    start_date = models.DateField()
-    end_date = models.DateField()
+    # В v2 даты задачи необязательны.
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    # Переключатель «Канбан» (v2); поведение — этап Г.
+    on_kanban = models.BooleanField(default=False)
     sprint = models.ForeignKey(
         BacklogSprint, null=True, blank=True, on_delete=models.SET_NULL, related_name="subtasks"
     )
@@ -206,6 +210,7 @@ class BacklogWorkItem(models.Model):
     is_done = models.BooleanField(default=False)
     due_date = models.DateField(null=True, blank=True)
     position = models.PositiveIntegerField(default=0)
+    version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
