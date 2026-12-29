@@ -12,6 +12,7 @@ type Base = {
   permissions: { can_edit: boolean; can_delete: boolean; can_complete?: boolean };
 };
 export type Task = Base & {
+  team_id: number;
   block_id: number;
   executor: Person | null;
   on_kanban: boolean;

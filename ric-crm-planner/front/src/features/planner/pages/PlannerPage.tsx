@@ -1,3 +1,4 @@
+import BoardView from "../backlogV2/BoardView";
 import PlannerBar from "../backlogV2/PlannerBar";
 import BacklogV2 from "../backlogV2/BacklogV2";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -1485,7 +1486,7 @@ export default function PlannerPage() {
 
   return (
     <div className="page planner-page">
-      {!studentWaitingForConfirmedTeam && tab === "backlog" ? (
+      {!studentWaitingForConfirmedTeam && (tab === "backlog" || tab === "kanban") ? (
         <PlannerBar
           team={activeTeam?.id}
           options={visibleTeams.map(t => {
@@ -1726,7 +1727,10 @@ export default function PlannerPage() {
         />
       )}
 
-      {!studentWaitingForConfirmedTeam && tab === "kanban" && (
+      {!studentWaitingForConfirmedTeam && tab === "kanban" && !classicBacklog && (
+        activeTeam ? <BoardView key={activeTeam.id} team={activeTeam.id} members={activeTeamMembers.map(id=>({value:Number(id),label:displayNameForUserId(Number(id))}))}/> : <p>Выберите команду</p>
+      )}
+      {!studentWaitingForConfirmedTeam && tab === "kanban" && classicBacklog && (
         <KanbanTab
           activeTeamName={activeTeam?.name || ""}
           newColumn={newColumn}

@@ -96,7 +96,12 @@ export default function Editor({ row, members, close, refresh, stage, block, edi
   }
   function save() {
     const extra = task
-      ? { start_date: start || null, end_date: end || null, on_kanban: onBoard, executor_id: owner ?? null }
+      ? {
+          start_date: start || null,
+          end_date: end || null,
+          ...(onBoard !== row.on_kanban ? { on_kanban: onBoard } : {}),
+          executor_id: owner ?? null,
+        }
       : "tasks" in row
         ? { responsible_id: owner ?? null }
         : {};
@@ -135,10 +140,48 @@ export default function Editor({ row, members, close, refresh, stage, block, edi
   const startEditing = () => {
     if (editable && !busy) setMode(true);
   };
+  const [board, setBoard] = useState<{ board_version: number; columns: { id: number; title: string }[] }>();
+  const boardUrl =
+    task && row.status.type !== "completed" && editable ? "teams/" + row.team_id + "/kanban/" : "";
+  useEffect(() => {
+    if (!boardUrl) return;
+    const controller = new AbortController();
+    api<NonNullable<typeof board>>(boardUrl, "GET", undefined, undefined, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setBoard(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(explain(e));
+      });
+    return () => controller.abort();
+  }, [boardUrl]);
   const status = (
     <div>
       <small>Статус</small>
-      <Badge row={row} />
+      {task && board ? (
+        <Select
+          aria-label="Статус"
+          style={{ width: "100%" }}
+          disabled={busy || dirty || !!newWork || !!rename}
+          title={dirty ? "Сначала сохраните изменения" : "Переместить задачу на Канбан"}
+          value={row.status.column_id ?? undefined}
+          placeholder={row.status.title}
+          options={board.columns.map((c) => ({ value: c.id, label: c.title }))}
+          onChange={(column_id) =>
+            submit(
+              () =>
+                api(boardUrl + "cards/" + row.id + "/move/", "POST", {
+                  column_id,
+                  version: row.version,
+                  board_version: board.board_version,
+                }),
+              true,
+            )
+          }
+        />
+      ) : (
+        <Badge row={row} />
+      )}
     </div>
   );
   const ownerLabel = task ? "Исполнитель" : "Ответственный";
@@ -248,9 +291,9 @@ export default function Editor({ row, members, close, refresh, stage, block, edi
       }
     >
       <div className="bv-form">
-        {stage && !("blocks" in row) && (
+        {(stage || block) && !("blocks" in row) && (
           <div className="bv-trail">
-            Этап: {stage}
+            {stage && "Этап: " + stage}
             {block && <div>Блок задач: {block}</div>}
           </div>
         )}
@@ -319,7 +362,7 @@ export default function Editor({ row, members, close, refresh, stage, block, edi
                 <Switch
                   checked={onBoard}
                   aria-label="Канбан"
-                  disabled={!editable || busy}
+                  disabled={!editable || busy || row.status.type === "completed"}
                   onChange={(v) => {
                     setMode(true);
                     setOnBoard(v);

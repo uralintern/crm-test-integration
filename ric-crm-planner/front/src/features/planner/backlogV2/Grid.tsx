@@ -320,7 +320,7 @@ export default function Grid({ rows, members, root, busy, create, filtered, muta
               <Switch
                 aria-label={"Канбан — " + row.title}
                 checked={row.on_kanban}
-                disabled={!row.permissions.can_edit || busy}
+                disabled={!row.permissions.can_edit || busy || row.status.type === "completed"}
                 onChange={(v) => mutate(() => api(id, "PATCH", { version: row.version, on_kanban: v }))}
               />
             )}

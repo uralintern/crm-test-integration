@@ -19,9 +19,10 @@ type Props = {
   apply: (q: Query) => void;
   disabled?: boolean;
   board?: boolean;
+  columns?: { id: number; title: string }[];
 };
 
-export default function Filters({ members, query, apply, disabled, board }: Props) {
+export default function Filters({ members, query, apply, disabled, board, columns }: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Query>({});
   const count = Object.values(query).filter(Boolean).length;
@@ -70,6 +71,12 @@ export default function Filters({ members, query, apply, disabled, board }: Prop
               ? members.map((m) => chip("executor", String(m.value), m.label))
               : "В команде нет участников"}
           </section>
+          {board && (
+            <section>
+              <h4>Столбцы</h4>
+              {columns?.map((c) => chip("column_id", String(c.id), c.title))}
+            </section>
+          )}{" "}
           {!board && (
             <section>
               <h4>
